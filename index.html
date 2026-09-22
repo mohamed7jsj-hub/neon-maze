@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>لعبة متاهة النيون الذكية</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+        body { background-color: #030712; color: #fff; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; overflow: hidden; }
+        
+        #game-container { position: relative; width: 100%; max-width: 400px; height: 550px; background: #0b0f19; border: 3px solid #a855f7; border-radius: 16px; overflow: hidden; box-shadow: 0 0 20px rgba(168,85,247,0.4); }
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(3, 7, 18, 0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; text-align: center; padding: 20px; }
+        .overlay.hidden { display: none; }
+        h1 { color: #a855f7; margin-bottom: 10px; font-size: 26px; text-shadow: 0 0 10px rgba(168,85,247,0.5); }
+        p { color: #94a3b8; margin-bottom: 25px; font-size: 15px; line-height: 1.5; }
+        button { background-color: #a855f7; color: #fff; border: none; padding: 14px 35px; font-size: 18px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 14px rgba(168,85,247,0.4); }
+        button:active { transform: scale(0.95); }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- واجهة البداية والنهاية -->
+        <div id="game-overlay" class="overlay">
+            <h1 id="menu-title">متاهة النيون الذكية 🌀</h1>
+            <p id="menu-text">حرك صباعك في أي مكان على الشاشة لتحريك الكرة المضيئة. اعثر على طريق الخروج الأخضر وتجنب الأعداء الأشرار!</p>
+            <button id="action-btn" onclick="startGame()">دخول المتاهة 🗝️</button>
+        </div>
+        
+        <!-- مساحة الرسم للمتاهة -->
+        <canvas id="gameCanvas" width="400" height="550"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('game-overlay');
+        const menuTitle = document.getElementById('menu-title');
+        const menuText = document.getElementById('menu-text');
+        const actionBtn = document.getElementById('action-btn');
+
+        let gameActive = false;
+        let level = 1;
+        let score = 0;
+        
+        // إعدادات اللاعب (الكرة المضيئة)
+        const player = { x: 30, y: 30, radius: 10, color: '#22c55e', targetX: 30, targetY: 30 };
+        
+        // نقطة النهاية (الخروج)
+        const goal = { x: 350, y: 500, width: 30, height: 30, color: '#a855f7' };
+
+        // جدران المتاهة الثابتة
+        const walls = [
+            // الإطار الخارجي
+            {x: 0, y: 0, w: 400, h: 10}, {x: 0, y: 540, w: 400, h: 10},
+            {x: 0, y: 0, w: 10, h: 550}, {x: 390, y: 0, w: 10, h: 550},
+            // الجدران الداخلية للمتاهة
+            {x: 80, y: 0, w: 10, h: 150}, {x: 0, y: 220, w: 150, h: 10},
+            {x: 160, y: 80, w: 150, h: 10}, {x: 230, y: 160, w: 10, h: 200},
+            {x: 80, y: 300, w: 150, h: 10}, {x: 80, y: 310, w: 10, h: 150},
+            {x: 160, y: 380, w: 160, h: 10}, {x: 310, y: 250, w: 10, h: 140},
+            {x: 230, y: 460, w: 160, h: 10}
+        ];
+
+        // الأعداء المتحركين داخل المتاهة
+        let enemies = [
+            { x: 120, y: 50, radius: 8, speedY: 3, minY: 20, maxY: 200 },
+            { x: 280, y: 120, radius: 8, speedY: 4, minY: 100, maxY: 350 },
+            { x: 180, y: 420, radius: 8, speedX: 3, minX: 100, maxX: 350 }
+        ];
+
+        // التحكم باللمس السلس من الموبايل
+        canvas.addEventListener('touchmove', (e) => {
+            if (!gameActive) return;
+            let rect = canvas.getBoundingClientRect();
+            let touch = e.touches[0];
+            player.targetX = (touch.clientX - rect.left) * (canvas.width / rect.width);
+            player.targetY = (touch.clientY - rect.top) * (canvas.height / rect.height);
+            e.preventDefault();
+        }, { passive: false });
+
+        // دعم الماوس للكمبيوتر
+        canvas.addEventListener('mousemove', (e) => {
+            if (!gameActive) return;
+            let rect = canvas.getBoundingClientRect();
+            player.targetX = (e.clientX - rect.left) * (canvas.width / rect.width);
+            player.targetY = (e.clientY - rect.top) * (canvas.height / rect.height);
+        });
+
+        function startGame() {
+            gameActive = true;
+            player.x = 30;
+            player.y = 30;
+            player.targetX = 30;
+            player.targetY = 30;
+            overlay.classList.add('hidden');
+            animate();
+        }
+
+        function gameOver() {
+            gameActive = false;
+            overlay.classList.remove('hidden');
+            menuTitle.innerText = "أمسك بك العدو! 👾";
+            menuText.innerText = `حاول مرة أخرى وركز في مسارات الجدران والأعداء!`;
+            actionBtn.innerText = "إعادة المحاولة 🔄";
+        }
+
+        function winLevel() {
+            gameActive = false;
+            score += 100;
+            level += 1;
+            overlay.classList.remove('hidden');
+            menuTitle.innerText = "كفو! تخطيت المتاهة 🎉";
+            menuText.innerText = `لقد نجحت في الهروب! المستوى القادم: ${level}`;
+            actionBtn.innerText = "المستوى التالي 🚀";
+        }
+
+        function checkWallCollision(x, y, radius) {
+            for (let wall of walls) {
+                let closestX = Math.max(wall.x, Math.min(x, wall.x + wall.w));
+                let closestY = Math.max(wall.y, Math.min(y, wall.y + wall.h));
+                let distanceX = x - closestX;
+                let distanceY = y - closestY;
+                let distanceSquared = (distanceX * distanceX) + (distanceY * distanceY);
+                if (distanceSquared < (radius * radius)) return true;
+            }
+            return false;
+        }
+
+        function animate() {
+            if (!gameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. رسم جدران المتاهة بشكل نيون مضيء
+            ctx.fillStyle = '#3b82f6';
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#3b82f6';
+            for (let wall of walls) {
+                ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+            }
+
+            // 2. رسم نقطة الخروج (الهدف)
+            ctx.fillStyle = goal.color;
+            ctx.shadowColor = goal.color;
+            ctx.fillRect(goal.x, goal.y, goal.width, goal.height);
+            ctx.shadowBlur = 0; // إيقاف التوهج مؤقتاً
+
+            // 3. تحريك اللاعب بسلاسة نحو إصبع المستخدم مع فحص الجدران
+            let dx = player.targetX - player.x;
+            let dy = player.targetY - player.y;
+            let nextX = player.x + dx * 0.1;
+            let nextY = player.y + dy * 0.1;
+
+            if (!checkWallCollision(nextX, player.y, player.radius)) player.x = nextX;
+            if (!checkWallCollision(player.x, nextY, player.radius)) player.y = nextY;
+
+            // رسم اللاعب (الكرة الخضراء النيون)
+            ctx.fillStyle = player.color;
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = player.color;
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 4. تحريك ورسم الأعداء (الكرات الحمراء الغادرة)
+            ctx.fillStyle = '#ef4444';
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#ef4444';
+            for (let en of enemies) {
+                if (en.speedY) {
+                    en.y += en.speedY;
+                    if (en.y > en.maxY || en.y < en.minY) en.speedY *= -1;
+                }
+                if (en.speedX) {
+                    en.x += en.speedX;
+                    if (en.x > en.maxX || en.x < en.minX) en.speedX *= -1;
+                }
+
+                ctx.beginPath();
+                ctx.arc(en.x, en.y, en.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // فحص الاصطدام بالعدو (خسارة)
+                let distNum = Math.hypot(player.x - en.x, player.y - en.y);
+                if (distNum < player.radius + en.radius) {
+                    gameOver();
+                    return;
+                }
+            }
+            ctx.shadowBlur = 0;
+
+            // 5. فحص الفوز (الوصول للمربع البنفسجي)
+            if (player.x + player.radius > goal.x && player.x - player.radius < goal.x + goal.width &&
+                player.y + player.radius > goal.y && player.y - player.radius < goal.y + goal.height) {
+                winLevel();
+                return;
+            }
+
+            // رسم معلومات اللعبة الفوقية
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '16px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(`المستوى: ${level}`, 20, 35);
+
+            requestAnimationFrame(animate);
+        }
+    </script>
+</body>
+</html>
